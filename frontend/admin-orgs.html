@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Secure Voting Platform — Organization Management">
+    <title>Organizations — Secure Voting Platform</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+
+<body>
+    <div class="app-container">
+        <nav class="navbar"></nav>
+
+        <div class="main-content">
+            <div class="page-header" style="display:flex;justify-content:space-between;align-items:flex-start">
+                <div>
+                    <h1>Organizations</h1>
+                    <p>Manage all organizations and their elections</p>
+                </div>
+                <button class="btn btn-primary" onclick="openCreateModal()">➕ Create Organization</button>
+            </div>
+
+            <div id="orgs-list" class="card-grid">
+                <div class="text-center"><span class="loading-spinner"></span></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create / Edit Org Modal -->
+    <div id="org-modal" class="modal-overlay">
+        <div class="modal">
+            <div class="modal-header">
+                <h2 id="org-modal-title">🏢 Create Organization</h2>
+                <button class="modal-close" onclick="closeOrgModal()">×</button>
+            </div>
+            <form onsubmit="handleSaveOrg(event)">
+                <input type="hidden" id="edit-org-id">
+                <div class="form-group">
+                    <label class="form-label">Organization Name *</label>
+                    <input class="form-input" type="text" id="org-name" placeholder="e.g. Acme Corporation" required>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Description</label>
+                    <textarea class="form-textarea" id="org-desc" placeholder="Brief description..."></textarea>
+                </div>
+                <button type="submit" class="btn btn-primary" style="width:100%" id="org-submit-btn">Create Organization</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Org Detail Modal -->
+    <div id="detail-modal" class="modal-overlay">
+        <div class="modal" style="max-width:700px">
+            <div class="modal-header">
+                <h2 id="detail-modal-title">Organization Details</h2>
+                <button class="modal-close" onclick="closeDetailModal()">×</button>
+            </div>
+            <div id="detail-modal-body">
+                <div class="text-center"><span class="loading-spinner"></span></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/api.js?v=2"></script>
+    <script src="/static/js/auth.js"></script>
+    <script src="/static/js/election.js"></script>
+    <script>
+        let currentUser = null;
+
+        (async function () {
+            currentUser = await initPage('orgs');
+            if (!currentUser) return;
+            await loadOrgs();
+        })();
+
+        async function loadOrgs() {
+            const container = document.getElementById('orgs-list');
+            try {
+                const orgs = await api.listOrganizations();
+                if (!orgs.length) {
+                    container.innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-icon">🏢</div>
+                            <h3>No Organizations Yet</h3>
+                            <p>Create your first organization to start hosting elections.</p>
+                            <button class="btn btn-primary" onclick="openCreateModal()">➕ Create Organization</button>
+                        </div>`;
+                    return;
+                }
+
+                container.innerHTML = orgs.map((o, i) => `
+                    <div class="election-card animate-in" style="animation-delay:${i * 0.05}s">
+                        <div style="display:flex;justify-content:space-between;align-items:flex-start">
+                            <div>
+                                <div class="election-title">🏢 ${escapeHtml(o.name)}</div>
+                                <div class="election-org" style="margin-top:4px">
+                                    📅 Created ${formatDate(o.created_at)}
+                                </div>
+                            </div>
+                        </div>
+                        ${o.description ? `<p style="color:var(--text-secondary);font-size:0.9rem;margin:var(--space-sm) 0">${escapeHtml(o.description)}</p>` : ''}
+                        <div class="election-card-footer">
+                            <button class="btn btn-secondary btn-sm" onclick="viewOrgDetail('${o.id}')">📋 View Details</button>
+                            <div class="btn-group">
+                                <button class="btn btn-secondary btn-sm" onclick="openEditModal('${o.id}', '${escapeHtml(o.name)}', '${escapeHtml(o.description || '')}')">✏️ Edit</button>
+                                <button class="btn btn-danger btn-sm" onclick="deleteOrg('${o.id}', '${escapeHtml(o.name)}')">✕ Delete</button>
+                            </div>
+                        </div>
+                    </div>
+                `).join('');
+            } catch (err) {
+                container.innerHTML = `<div class="empty-state"><p class="text-danger">${err.message}</p></div>`;
+            }
+        }
+
+        function openCreateModal() {
+            document.getElementById('org-modal-title').textContent = '🏢 Create Organization';
+            document.getElementById('org-submit-btn').textContent = 'Create Organization';
+            document.getElementById('edit-org-id').value = '';
+            document.getElementById('org-name').value = '';
+            document.getElementById('org-desc').value = '';
+            document.getElementById('org-modal').classList.add('active');
+        }
+
+        function openEditModal(id, name, desc) {
+            document.getElementById('org-modal-title').textContent = '✏️ Edit Organization';
+            document.getElementById('org-submit-btn').textContent = 'Save Changes';
+            document.getElementById('edit-org-id').value = id;
+            document.getElementById('org-name').value = name;
+            document.getElementById('org-desc').value = desc;
+            document.getElementById('org-modal').classList.add('active');
+        }
+
+        function closeOrgModal() {
+            document.getElementById('org-modal').classList.remove('active');
+        }
+
+        async function handleSaveOrg(e) {
+            e.preventDefault();
+            const id = document.getElementById('edit-org-id').value;
+            const name = document.getElementById('org-name').value.trim();
+            const desc = document.getElementById('org-desc').value.trim();
+
+            try {
+                if (id) {
+                    await api.updateOrganization(id, { name, description: desc });
+                    showToast('Organization updated!', 'success');
+                } else {
+                    await api.createOrganization(name, desc);
+                    showToast('Organization created!', 'success');
+                }
+                closeOrgModal();
+                await loadOrgs();
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        async function deleteOrg(id, name) {
+            if (!confirm(`Delete "${name}"? This cannot be undone.`)) return;
+            try {
+                await api.deleteOrganization(id);
+                showToast('Organization deleted', 'success');
+                await loadOrgs();
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        async function viewOrgDetail(id) {
+            const body = document.getElementById('detail-modal-body');
+            body.innerHTML = '<div class="text-center"><span class="loading-spinner"></span></div>';
+            document.getElementById('detail-modal').classList.add('active');
+
+            try {
+                const org = await api.getOrganization(id);
+                document.getElementById('detail-modal-title').textContent = `🏢 ${org.name}`;
+
+                let electionsHtml = '<p style="color:var(--text-muted)">Loading elections...</p>';
+                try {
+                    const elections = await api.listElectionsByOrg(id);
+                    if (elections.length) {
+                        electionsHtml = elections.map(e => `
+                            <div style="display:flex;justify-content:space-between;align-items:center;padding:var(--space-sm) 0;border-bottom:1px solid var(--border-color)">
+                                <div>
+                                    <strong>${escapeHtml(e.title)}</strong>
+                                    <span style="margin-left:var(--space-sm)">${getStatusBadge(e.status)}</span>
+                                </div>
+                                <span style="font-size:0.85rem;color:var(--text-muted)">${formatDate(e.created_at)}</span>
+                            </div>
+                        `).join('');
+                    } else {
+                        electionsHtml = '<p style="color:var(--text-muted)">No elections in this organization yet.</p>';
+                    }
+                } catch { electionsHtml = '<p style="color:var(--text-muted)">Could not load elections.</p>'; }
+
+                body.innerHTML = `
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--space-md);margin-bottom:var(--space-lg)">
+                        <div>
+                            <div class="form-label">Description</div>
+                            <p style="color:var(--text-secondary)">${escapeHtml(org.description || 'No description')}</p>
+                        </div>
+                        <div>
+                            <div class="form-label">Created</div>
+                            <p style="color:var(--text-secondary)">${formatDate(org.created_at)}</p>
+                        </div>
+                    </div>
+                    <h4 style="margin-bottom:var(--space-md)">📋 Elections</h4>
+                    ${electionsHtml}
+                `;
+            } catch (err) {
+                body.innerHTML = `<p class="text-danger">${err.message}</p>`;
+            }
+        }
+
+        function closeDetailModal() {
+            document.getElementById('detail-modal').classList.remove('active');
+        }
+    </script>
+</body>
+
+</html>

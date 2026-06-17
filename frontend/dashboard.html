@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Redirect — Secure Voting Platform</title>
+</head>
+
+<body>
+    <p style="font-family: sans-serif; text-align: center; margin-top: 2rem;">
+        Redirecting to your dashboard...
+    </p>
+    <script src="/static/js/api.js?v=2"></script>
+    <script>
+        (async function () {
+            if (!isLoggedIn()) {
+                window.location.href = '/static/login.html';
+                return;
+            }
+            try {
+                const user = await api.getMe();
+                const isAdmin = user.roles.some(r => ['SUPER_ADMIN', 'ORG_ADMIN', 'ELECTION_MANAGER'].includes(r));
+                window.location.href = isAdmin
+                    ? '/static/admin-dashboard.html'
+                    : '/static/voter-dashboard.html';
+            } catch {
+                clearTokens();
+                window.location.href = '/static/login.html';
+            }
+        })();
+    </script>
+</body>
+
+</html>

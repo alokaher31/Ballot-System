@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Secure Voting Platform — Admin User Management">
+    <title>User Management — Secure Voting Platform</title>
+    <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+
+<body>
+    <div class="app-container">
+        <nav class="navbar"></nav>
+
+        <div class="main-content">
+            <div class="page-header" style="display:flex;justify-content:space-between;align-items:flex-start">
+                <div>
+                    <h1>User Management</h1>
+                    <p>View and manage all registered users</p>
+                </div>
+                <div class="btn-group">
+                    <input class="form-input" type="text" id="user-search" placeholder="🔍 Search by name, email, or EMP ID..."
+                        style="min-width:280px" oninput="filterUsers()">
+                </div>
+            </div>
+
+            <!-- Stats Row -->
+            <div class="stats-grid" style="margin-bottom:var(--space-xl)">
+                <div class="stat-card">
+                    <span class="stat-icon">👥</span>
+                    <span class="stat-value" id="stat-total">—</span>
+                    <span class="stat-label">Total Users</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-icon">✅</span>
+                    <span class="stat-value" id="stat-active-users">—</span>
+                    <span class="stat-label">Active</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-icon">🛡️</span>
+                    <span class="stat-value" id="stat-admins">—</span>
+                    <span class="stat-label">Admins</span>
+                </div>
+                <div class="stat-card">
+                    <span class="stat-icon">🗳️</span>
+                    <span class="stat-value" id="stat-voters">—</span>
+                    <span class="stat-label">Voters</span>
+                </div>
+            </div>
+
+            <!-- Users Table -->
+            <div class="card">
+                <div class="card-header">
+                    <h3 class="card-title">👥 All Users</h3>
+                    <span id="user-count" style="font-size:0.85rem;color:var(--text-muted)"></span>
+                </div>
+                <div style="overflow-x:auto">
+                    <table class="data-table" id="users-table">
+                        <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Email</th>
+                                <th>Employee ID</th>
+                                <th>Roles</th>
+                                <th>Status</th>
+                                <th>Joined</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="users-tbody">
+                            <tr>
+                                <td colspan="7" class="text-center">
+                                    <span class="loading-spinner"></span>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Role Assignment Modal -->
+    <div id="role-modal" class="modal-overlay">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>🛡️ Manage Roles</h2>
+                <button class="modal-close" onclick="closeRoleModal()">×</button>
+            </div>
+            <p id="role-modal-user" style="margin-bottom:var(--space-md);color:var(--text-secondary)"></p>
+            <div id="role-checkboxes" style="margin-bottom:var(--space-lg)"></div>
+            <div class="btn-group">
+                <button class="btn btn-secondary" onclick="closeRoleModal()">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/api.js?v=2"></script>
+    <script src="/static/js/auth.js"></script>
+    <script>
+        let allUsers = [];
+        const ROLES = ['SUPER_ADMIN', 'ORG_ADMIN', 'ELECTION_MANAGER', 'VOTER'];
+
+        (async function () {
+            const user = await initPage('users');
+            if (!user) return;
+            const isSuper = user.roles.includes('SUPER_ADMIN');
+            if (!isSuper && !user.roles.includes('ORG_ADMIN')) {
+                showToast('Access denied', 'error');
+                window.location.href = '/static/dashboard.html';
+                return;
+            }
+            await loadUsers(isSuper);
+        })();
+
+        async function loadUsers(isSuper) {
+            try {
+                allUsers = await api.listUsers();
+                renderUsers(allUsers, isSuper);
+                updateStats(allUsers);
+            } catch (err) {
+                document.getElementById('users-tbody').innerHTML =
+                    `<tr><td colspan="7" class="text-center text-danger">${err.message}</td></tr>`;
+            }
+        }
+
+        function updateStats(users) {
+            document.getElementById('stat-total').textContent = users.length;
+            document.getElementById('stat-active-users').textContent = users.filter(u => u.is_active).length;
+            document.getElementById('stat-admins').textContent = users.filter(u =>
+                u.roles.some(r => ['SUPER_ADMIN', 'ORG_ADMIN', 'ELECTION_MANAGER'].includes(r))
+            ).length;
+            document.getElementById('stat-voters').textContent = users.filter(u =>
+                u.roles.length === 0 || (u.roles.length === 1 && u.roles[0] === 'VOTER')
+            ).length;
+        }
+
+        function renderUsers(users, isSuper) {
+            const tbody = document.getElementById('users-tbody');
+            document.getElementById('user-count').textContent = `${users.length} user(s)`;
+
+            if (!users.length) {
+                tbody.innerHTML = '<tr><td colspan="7" class="text-center">No users found</td></tr>';
+                return;
+            }
+
+            tbody.innerHTML = users.map(u => `
+                <tr>
+                    <td><strong>${escapeHtml(u.full_name || '—')}</strong></td>
+                    <td>${escapeHtml(u.email)}</td>
+                    <td><code>${escapeHtml(u.emp_id || '—')}</code></td>
+                    <td>${u.roles.map(r => `<span class="role-tag role-${r.toLowerCase()}">${r.replace('_', ' ')}</span>`).join(' ') || '<span class="role-tag">VOTER</span>'}</td>
+                    <td>${u.is_active ? '<span class="badge badge-active">Active</span>' : '<span class="badge badge-closed">Inactive</span>'}</td>
+                    <td style="font-size:0.85rem;color:var(--text-muted)">${formatDate(u.created_at)}</td>
+                    <td>
+                        <div class="btn-group">
+                            ${isSuper ? `<button class="btn btn-secondary btn-sm" onclick="openRoleModal('${u.id}','${escapeHtml(u.full_name || u.email)}')">🛡️ Roles</button>` : ''}
+                            ${isSuper ? `<button class="btn ${u.is_active ? 'btn-warning' : 'btn-success'} btn-sm" onclick="toggleActive('${u.id}', ${u.is_active})">${u.is_active ? '⏸ Deactivate' : '▶ Activate'}</button>` : ''}
+                        </div>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function filterUsers() {
+            const q = document.getElementById('user-search').value.toLowerCase();
+            const filtered = allUsers.filter(u =>
+                (u.full_name || '').toLowerCase().includes(q) ||
+                u.email.toLowerCase().includes(q) ||
+                (u.emp_id || '').toLowerCase().includes(q)
+            );
+            renderUsers(filtered, true);
+        }
+
+        async function toggleActive(userId, currentlyActive) {
+            const action = currentlyActive ? 'deactivate' : 'activate';
+            if (!confirm(`${action.charAt(0).toUpperCase() + action.slice(1)} this user?`)) return;
+            try {
+                await api.updateUser(userId, { is_active: !currentlyActive });
+                showToast(`User ${action}d`, 'success');
+                await loadUsers(true);
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+
+        function openRoleModal(userId, name) {
+            document.getElementById('role-modal-user').textContent = `Managing roles for: ${name}`;
+            const user = allUsers.find(u => u.id === userId);
+            const container = document.getElementById('role-checkboxes');
+            container.innerHTML = ROLES.map(role => {
+                const has = user.roles.includes(role);
+                return `
+                    <label style="display:flex;align-items:center;gap:var(--space-sm);padding:var(--space-sm) 0;cursor:pointer">
+                        <input type="checkbox" ${has ? 'checked' : ''} onchange="toggleRole('${userId}', '${role}', this.checked)">
+                        <span class="role-tag role-${role.toLowerCase()}">${role.replace('_', ' ')}</span>
+                    </label>
+                `;
+            }).join('');
+            document.getElementById('role-modal').classList.add('active');
+        }
+
+        function closeRoleModal() {
+            document.getElementById('role-modal').classList.remove('active');
+        }
+
+        async function toggleRole(userId, roleName, assign) {
+            try {
+                if (assign) {
+                    await api.assignRole(userId, roleName);
+                    showToast(`${roleName} assigned`, 'success');
+                } else {
+                    await api.removeRole(userId, roleName);
+                    showToast(`${roleName} removed`, 'success');
+                }
+                await loadUsers(true);
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        }
+    </script>
+</body>
+
+</html>
